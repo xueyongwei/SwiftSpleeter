@@ -55,7 +55,6 @@ public protocol AudioSeparatorProtocol {
     ///   - outputURLs: Destination URLs for the separated vocals and accompaniment audio files.
     ///
     /// - Returns: An `AsyncThrowingStream` that emits `Progress` updates and may throw errors.
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func separate(
         from inputURL: URL,
         to outputURLs: URLStems
@@ -69,7 +68,6 @@ public protocol AudioSeparatorProtocol {
     /// - Parameter waveform: The input stereo waveform represented as `StereoValues<[Float]>`.
     ///
     /// - Returns: An `AsyncThrowingStream` that emits tuples of optional separated stems and progress updates.
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func separate(
         _ waveform: StereoValues<[Float]>
     ) -> AsyncThrowingStream<(FloatArrayStems?, Progress), any Error>

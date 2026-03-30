@@ -1,8 +1,7 @@
 import CoreML
 
 protocol SpleeterModelProtocol {
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
-    associatedtype MLTensorStems: StemsProtocol where MLTensorStems.Value == MLTensor
+    associatedtype MLMultiArrayStems: StemsProtocol where MLMultiArrayStems.Value == MLMultiArray
     associatedtype StringStems: StemsProtocol where StringStems.Value == String
 
     var model: MLModel { get }
@@ -18,11 +17,10 @@ protocol SpleeterModelProtocol {
 
     var maskFeatureNames: StringStems { get }
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func mapStems(
         _ strings: StringStems,
-        _ transform: (String) throws -> MLTensor
-    ) rethrows -> MLTensorStems
+        _ transform: (String) throws -> MLMultiArray
+    ) rethrows -> MLMultiArrayStems
 }
 
 public enum SpleeterModelError: Error {
@@ -43,10 +41,8 @@ final class SpleeterModelInput: MLFeatureProvider {
         return nil
     }
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
-    init(magnitude: MLTensor) async {
-        let shapedArray = await magnitude.shapedArray(of: Float.self)
-        self.magnitude = MLMultiArray(shapedArray)
+    init(magnitude: MLMultiArray) {
+        self.magnitude = magnitude
     }
 }
 
@@ -56,14 +52,11 @@ class SpleeterModelOutput: MLFeatureProvider {
     private let provider: MLFeatureProvider
 
     /// Output mask as 2 × frequencyLimit × length × 1 4-dimensional array of floats
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
-    func maskTensor(for featureName: String) throws -> MLTensor {
+    func maskMultiArray(for featureName: String) throws -> MLMultiArray {
         guard let multiArray = provider.featureValue(for: featureName)?.multiArrayValue else {
             throw SpleeterModelError.invalidFeatureName(featureName)
         }
-        let shapedArray = MLShapedArray<Float>(multiArray)
-        let tensor = MLTensor(shapedArray)
-        return tensor
+        return multiArray
     }
 
     var featureNames: Set<String> {
@@ -99,16 +92,15 @@ extension SpleeterModelProtocol {
     ///   - options: Prediction options
     /// - Throws: An error that describes the problem
     /// - Returns: The result of the prediction as Spleeter2ModelOutput
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func prediction(
-        magnitude: MLTensor,
+        magnitude: MLMultiArray,
         options: MLPredictionOptions = MLPredictionOptions()
-    ) async throws -> MLTensorStems {
-        let input = await SpleeterModelInput(magnitude: magnitude)
-        let outFeatures = try await model.prediction(from: input, options: options)
+    ) async throws -> MLMultiArrayStems {
+        let input = SpleeterModelInput(magnitude: magnitude)
+        let outFeatures = try model.prediction(from: input, options: options)
         let output = SpleeterModelOutput(features: outFeatures)
         return try mapStems(maskFeatureNames) {
-            try output.maskTensor(for: $0)
+            try output.maskMultiArray(for: $0)
         }
     }
 }

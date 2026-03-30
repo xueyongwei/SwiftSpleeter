@@ -39,7 +39,7 @@ struct AudioPlayerView: View {
         HStack(alignment: .top) {
             Text(title)
                 .lineLimit(1)
-                .bold()
+                .font(.headline)
                 .frame(width: 100)
 
             VStack(alignment: .leading) {
@@ -193,10 +193,10 @@ struct AudioChannelView: View {
             )
             .disabled(isMuted)
         }
-        .onChange(of: isMuted) { _, newValue in
+        .onChange(of: isMuted) { newValue in
             setVolume(newValue ? 0 : volume)
         }
-        .onChange(of: volume) { _, newValue in
+        .onChange(of: volume) { newValue in
             setVolume(newValue)
         }
     }

@@ -13,11 +13,10 @@ struct Spleeter5Model: SpleeterModelProtocol {
         )
     }
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func mapStems(
         _ strings: Stems5<String>,
-        _ transform: (String) throws -> MLTensor
-    ) rethrows -> Stems5<MLTensor> {
+        _ transform: (String) throws -> MLMultiArray
+    ) rethrows -> Stems5<MLMultiArray> {
         try strings.mapStems(transform)
     }
 }

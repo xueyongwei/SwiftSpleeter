@@ -14,10 +14,9 @@ public struct AudioSeparator2: AudioSeparatorProtocol, InternalAudioSeparatorPro
     let frequencyLimit: Int
     let clampingFrameCount: Int
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func asyncMapStems(
-        _ tensors: MLTensorStems,
-        _ transform: (MLTensor) async throws -> [Float]
+        _ tensors: MLMultiArrayStems,
+        _ transform: (MLMultiArray) async throws -> [Float]
     ) async rethrows -> Stems2<[Float]> {
         try await tensors.asyncMapStems(transform)
     }

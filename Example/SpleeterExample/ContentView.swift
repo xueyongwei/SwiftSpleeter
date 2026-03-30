@@ -3,6 +3,9 @@ import CoreML
 import Spleeter
 import SwiftUI
 import Darwin
+#if os(iOS)
+import UIKit
+#endif
 
 enum SeparationStatus {
     case notStarted
@@ -28,6 +31,12 @@ enum Stems {
 struct NamedURL {
     let name: String
     let url: URL
+}
+
+private struct ShareItem: Identifiable {
+    let url: URL
+
+    var id: String { url.absoluteString }
 }
 
 extension URL {
@@ -85,6 +94,7 @@ private enum ComputeUnitMode: String, CaseIterable, Identifiable {
         case .all: .all
         case .cpuAndGPU: .cpuAndGPU
         case .cpuOnly: .cpuOnly
+        case .cpuAndNeuralEngine: .all
         @unknown default: .all
         }
     }
@@ -119,6 +129,7 @@ struct ContentView: View {
     @State private var status: SeparationStatus = .notStarted
     @State private var originalURL: URL? = ContentView.defaultOriginalURL()
     @State private var isDocumentPickerPresented = false
+    @State private var shareItem: ShareItem?
     @AppStorage("computeUnitMode") private var computeUnitModeRawValue = ComputeUnitMode.automatic.rawValue
     @AppStorage("twoStemModelVariant") private var twoStemModelVariantRawValue = TwoStemModelVariant.float32.rawValue
 
@@ -128,32 +139,27 @@ struct ContentView: View {
                 AudioPlayerView(title: "Original", namedURLs: [NamedURL(name: " ", url: originalURL)])
                     .id("original-\(originalURL.absoluteString)")
 
-                if #available(iOS 18.0, *) {
-                    computeUnitPicker
-                    twoStemModelPicker
+                computeUnitPicker
+                twoStemModelPicker
 
-                    switch status {
-                    case .notStarted:
-                        separationButtons(originalURL: originalURL)
-                    case .error:
-                        separationButtons(originalURL: originalURL)
-                    case let .processing(currentProgress, total, fraction):
-                        VStack {
-                            ProgressView()
-                            Text("\(currentProgress) / \(total) (\(fraction * 100, specifier: "%.0f")%)")
-                        }
-                    case let .completed(stems):
-                        AudioPlayerView(
-                            title: "Separated",
-                            namedURLs: stems.values
-                        )
-                        .id("separated-\(stems.values.map { $0.url.absoluteString }.joined(separator: "|"))")
-
-                        shareSection(namedURLs: stems.values)
+                switch status {
+                case .notStarted:
+                    separationButtons(originalURL: originalURL)
+                case .error:
+                    separationButtons(originalURL: originalURL)
+                case let .processing(currentProgress, total, fraction):
+                    VStack {
+                        ProgressView()
+                        Text("\(currentProgress) / \(total) (\(fraction * 100, specifier: "%.0f")%)")
                     }
-                } else {
-                    Text("Spleeter is unavailable.")
-                        .foregroundStyle(.red)
+                case let .completed(stems):
+                    AudioPlayerView(
+                        title: "Separated",
+                        namedURLs: stems.values
+                    )
+                    .id("separated-\(stems.values.map { $0.url.absoluteString }.joined(separator: "|"))")
+
+                    shareSection(namedURLs: stems.values)
                 }
 
                 Button("Select another file...") {
@@ -180,6 +186,9 @@ struct ContentView: View {
                 }
             }
         }
+        .sheet(item: $shareItem) { item in
+            ShareSheet(activityItems: [item.url])
+        }
 
         Button("Reset") {
             status = .notStarted
@@ -187,7 +196,6 @@ struct ContentView: View {
         }
     }
 
-    @available(iOS 18.0, *)
     @ViewBuilder
     private func separationButtons(originalURL: URL) -> some View {
         Button("Start 2-stem separation") {
@@ -203,7 +211,6 @@ struct ContentView: View {
         }
     }
 
-    @available(iOS 18.0, *)
     @ViewBuilder
     private var computeUnitPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -223,7 +230,6 @@ struct ContentView: View {
         .padding(.vertical, 8)
     }
 
-    @available(iOS 18.0, *)
     @ViewBuilder
     private var twoStemModelPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -250,12 +256,20 @@ struct ContentView: View {
                 .font(.headline)
 
             ForEach(namedURLs, id: \.url) { namedURL in
-                ShareLink(
-                    item: namedURL.url,
-                    subject: Text(namedURL.name),
-                    message: Text("Separated stem: \(namedURL.name)")
-                ) {
-                    Label("Share \(namedURL.name)", systemImage: "square.and.arrow.up")
+                if #available(iOS 16.0, *) {
+                    ShareLink(
+                        item: namedURL.url,
+                        subject: Text(namedURL.name),
+                        message: Text("Separated stem: \(namedURL.name)")
+                    ) {
+                        Label("Share \(namedURL.name)", systemImage: "square.and.arrow.up")
+                    }
+                } else {
+                    Button {
+                        shareItem = ShareItem(url: namedURL.url)
+                    } label: {
+                        Label("Share \(namedURL.name)", systemImage: "square.and.arrow.up")
+                    }
                 }
             }
         }
@@ -345,7 +359,6 @@ struct ContentView: View {
         _ = try analyzeGeneratedAudioFiles(namedURLs)
     }
 
-    @available(iOS 18.0, *)
     @MainActor
     private func updateStatus(with progress: Spleeter.Progress) {
         status = .processing(
@@ -355,7 +368,6 @@ struct ContentView: View {
         )
     }
 
-    @available(iOS 18.0, *)
     private func runSeparation2(from originalURL: URL) {
         status = .processing(currentProgress: 0, total: 1, fraction: 0)
         let mode = computeUnitMode
@@ -414,7 +426,6 @@ struct ContentView: View {
         }
     }
 
-    @available(iOS 18.0, *)
     private func runSeparation4(from originalURL: URL) {
         status = .processing(currentProgress: 0, total: 1, fraction: 0)
         let mode = computeUnitMode
@@ -480,7 +491,6 @@ struct ContentView: View {
         }
     }
 
-    @available(iOS 18.0, *)
     private func runSeparation5(from originalURL: URL) {
         status = .processing(currentProgress: 0, total: 1, fraction: 0)
         let mode = computeUnitMode
@@ -726,6 +736,7 @@ struct ContentView: View {
         case .all: "all"
         case .cpuAndGPU: "cpuAndGPU"
         case .cpuOnly: "cpuOnly"
+        case .cpuAndNeuralEngine: "cpuAndNeuralEngine"
         @unknown default: "unknown"
         }
     }
@@ -738,3 +749,15 @@ struct ContentView: View {
         try? FileManager.default.removeItem(at: url)
     }
 }
+
+#if os(iOS)
+private struct ShareSheet: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+#endif

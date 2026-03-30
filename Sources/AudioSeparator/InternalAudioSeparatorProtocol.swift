@@ -5,8 +5,7 @@ protocol InternalAudioSeparatorProtocol: AudioSeparatorProtocol {
     associatedtype AudioFileStreamWriterStems: StemsProtocol
         where AudioFileStreamWriterStems.Value == AudioFileStreamWriter
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
-    typealias MLTensorStems = SpleeterModel.MLTensorStems
+    typealias MLMultiArrayStems = SpleeterModel.MLMultiArrayStems
 
     var model: SpleeterModel { get }
     var fftSize: Int { get }
@@ -20,10 +19,9 @@ protocol InternalAudioSeparatorProtocol: AudioSeparatorProtocol {
         clampingFrameCount: Int
     ) throws
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     func asyncMapStems(
-        _ tensors: MLTensorStems,
-        _ transform: (MLTensor) async throws -> [Float]
+        _ tensors: MLMultiArrayStems,
+        _ transform: (MLMultiArray) async throws -> [Float]
     ) async rethrows -> FloatArrayStems
 
     func mapStems(
@@ -84,7 +82,6 @@ extension InternalAudioSeparatorProtocol {
         )
     }
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     // swiftlint:disable:next missing_docs
     public func separate(
         from inputURL: URL,
@@ -155,7 +152,6 @@ extension InternalAudioSeparatorProtocol {
         }
     }
 
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     // swiftlint:disable:next missing_docs
     public func separate(
         _ waveform: StereoValues<[Float]>
@@ -207,7 +203,6 @@ extension InternalAudioSeparatorProtocol {
     /// - Returns: Separated stems as monaural waveforms with lengths clamped to the input length.
     ///
     /// - Throws: An error if the model prediction or inverse STFT fails.
-    @available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *)
     private func separate(
         chunk: StereoValues<[Float]>
     ) async throws -> FloatArrayStems {
@@ -218,22 +213,17 @@ extension InternalAudioSeparatorProtocol {
         )
 
         let spectrograms = try chunk.mapChannels {
-            let spectrogram = try stft.forward(waveform: $0.paddedOrClamped(to: clampingLength))
-            return SpectrogramTensor(spectrogram)
+            try stft.forward(waveform: $0.paddedOrClamped(to: clampingLength))
         }
-
-        let magnitude = MLTensor(spectrograms.mapChannels(\.magnitude))
-
+        let magnitude = try makeMagnitudeMultiArray(from: spectrograms)
         let masks = try await model.prediction(magnitude: magnitude)
-        let complex = MLTensor(spectrograms.mapChannels(\.complex))
 
         return try await asyncMapStems(masks) { mask in
-            let masked = mask * complex
-            let monauralMasked = masked.mean(alongAxes: 0)
-            let monauralMaskedWaveform = try await stft.inverse(
+            let monauralMasked = try apply(mask: mask, to: spectrograms)
+            let monauralMaskedWaveform = try stft.inverse(
                 Spectrogram(
-                    realFrames: monauralMasked[..., 0].transposed().array2d(),
-                    imagFrames: monauralMasked[..., 1].transposed().array2d()
+                    realFrames: monauralMasked.realFrames,
+                    imagFrames: monauralMasked.imagFrames
                 )
             )
 
@@ -343,5 +333,66 @@ extension InternalAudioSeparatorProtocol {
                 return sample / weight
             }
         }
+    }
+
+    private func makeMagnitudeMultiArray(
+        from spectrograms: StereoValues<Spectrogram>
+    ) throws -> MLMultiArray {
+        let frameCount = spectrograms.left.realFrames.count
+        let frequencyCount = spectrograms.left.realFrames.first?.count ?? 0
+        let magnitude = try MLMultiArray.makeFloat32Array(shape: [2, frequencyCount, frameCount])
+
+        for (channelIndex, spectrogram) in [spectrograms.left, spectrograms.right].enumerated() {
+            for timeIndex in 0 ..< frameCount {
+                let magnitudes = spectrogram.frames[timeIndex].magnitude
+                for frequencyIndex in 0 ..< frequencyCount {
+                    try magnitude.setFloatValue(
+                        magnitudes[frequencyIndex],
+                        at: [channelIndex, frequencyIndex, timeIndex]
+                    )
+                }
+            }
+        }
+
+        return magnitude
+    }
+
+    private func apply(
+        mask: MLMultiArray,
+        to spectrograms: StereoValues<Spectrogram>
+    ) throws -> Spectrogram {
+        let frameCount = spectrograms.left.realFrames.count
+        let frequencyCount = spectrograms.left.realFrames.first?.count ?? 0
+
+        guard mask.intShape.count == 4 else {
+            throw MLMultiArrayError.unexpectedShape(mask.intShape)
+        }
+
+        var realFrames = Array(
+            repeating: [Float](repeating: 0, count: frequencyCount),
+            count: frameCount
+        )
+        var imagFrames = Array(
+            repeating: [Float](repeating: 0, count: frequencyCount),
+            count: frameCount
+        )
+
+        for timeIndex in 0 ..< frameCount {
+            for frequencyIndex in 0 ..< frequencyCount {
+                var realSum: Float = 0
+                var imagSum: Float = 0
+
+                for (channelIndex, spectrogram) in [spectrograms.left, spectrograms.right].enumerated() {
+                    let maskValue = try mask.floatValue(at: [channelIndex, frequencyIndex, timeIndex, 0])
+                    realSum += spectrogram.realFrames[timeIndex][frequencyIndex] * maskValue
+                    imagSum += spectrogram.imagFrames[timeIndex][frequencyIndex] * maskValue
+                }
+
+                realFrames[timeIndex][frequencyIndex] = realSum / 2
+                imagFrames[timeIndex][frequencyIndex] = imagSum / 2
+            }
+        }
+
+        return Spectrogram(realFrames: realFrames, imagFrames: imagFrames)
     }
 }
